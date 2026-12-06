@@ -13,7 +13,7 @@
 import { exec, shared, setShared, readTextFile, writeTextFile } from "herdr";
 import * as search from "./search.js";
 import * as remote from "./remote.js";
-import { sh } from "./sh.js";
+import { needsGit, sh } from "./sh.js";
 
 const KEY = "project-search.request";
 // A request older than this was left by a window that closed before taking it.
@@ -85,7 +85,7 @@ export async function find(root, on, o, stale, id) {
   if (stale?.()) return { stale: true };
   if (done.code === 127) return { error: `ripgrep (rg) is not installed on ${on ?? "this computer"}`, missing: true };
   let found;
-  try { found = search.parse(done.stdout, search.plain(o)); }
+  try { found = search.parse(done.stdout, search.plain(o), search.MOST, needsGit(on)); }
   catch (e) { return { error: `ripgrep's answer could not be read: ${e?.message ?? e}` }; }
   if (!found.count && done.stderr.trim()) return { error: search.reason(done.stderr), pattern: /regex parse error|error parsing/i.test(done.stderr) };
   return found;

@@ -23,7 +23,7 @@ const LIST = `command -v rg >/dev/null 2>&1 || exit 127
 n=$1; c=$2; shift 2
 if top=$(git rev-parse --show-toplevel 2>/dev/null); then pre=$(git rev-parse --show-prefix 2>/dev/null); cd "$top" || exit 1; else top=; pre=; fi
 narrow() { if [ $# -eq 0 ]; then cat; else p=$1; shift; rg --ignore-case --no-line-number --no-filename --color never --regexp "$p" - | narrow "$@"; fi; }
-{ printf '%s\\n%s\\n' "$top" "$pre"; rg --files --hidden --glob '!.git' ./ 2>/dev/null | narrow "$@" | head -n "$n" | LC_ALL=C sort; echo; } | head -c "$c"`;
+{ printf '%s\\n%s\\n' "$top" "$pre"; rg --files --hidden --glob '!.git' --path-separator / ./ 2>/dev/null | narrow "$@" | head -n "$n" | LC_ALL=C sort; echo; } | head -c "$c"`;
 
 // Lists the files of the project the folder `cwd` is in, on the machine `on`: those that match
 // every one of `patterns`, all of them with none. Resolves with what match.read() gives, or
