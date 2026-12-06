@@ -64,6 +64,23 @@ def included(name):
     return not any(fnmatch(name, pattern) for pattern in EXCLUDE)
 
 
+
+def windows_sh():
+    """An sh on Windows: the PATH's (Git Bash), else Git for Windows' own, beside `git --exec-path`."""
+    if shutil.which("sh"):
+        return shutil.which("sh")
+    try:
+        at = subprocess.check_output(["git", "--exec-path"], text=True).strip().replace("\\", "/")
+    except (OSError, subprocess.CalledProcessError):
+        at = ""
+    places = []
+    if at.lower().endswith("/libexec/git-core"):
+        root = at.rsplit("/", 3)[0]
+        places += [f"{root}/usr/bin/sh.exe", f"{root}/bin/sh.exe"]
+    places += ["C:/Program Files/Git/usr/bin/sh.exe", "C:/Program Files (x86)/Git/usr/bin/sh.exe"]
+    return next((p for p in places if Path(p).is_file()), None)
+
+
 def mirror(source, dest, dry_run=False):
     """rsync -rc --delete-after with EXCLUDE, in Python, for a machine without rsync (Windows).
 
@@ -143,9 +160,11 @@ def check(mods, home, rsync):
 
 
 def key_differences(home):
-    """The checkout's shortcuts the home binds to something else, or not at all."""
+    """The checkout's shortcuts the home binds to something else, or not at all. On Windows
+    those are keys.windows.json's, the ones install-windows.py adds."""
+    keys = "keys.windows.json" if os.name == "nt" else "keys.json"
     try:
-        ours = json.loads((ROOT / "keys.json").read_text(encoding="utf-8"))
+        ours = json.loads((ROOT / keys).read_text(encoding="utf-8"))
         theirs = json.loads((home / "keys.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return []
@@ -203,9 +222,16 @@ def sync(mods, home, rsync):
         print(f"Synced {LAYOUT}", flush=True)
 
     hook = home / HOOK
-    # Windows has no executable bit: there a post-sync is run by Git Bash's sh.
-    if hook.is_file() and os.name == "nt" and shutil.which("sh"):
-        result = subprocess.run([shutil.which("sh"), str(hook)], cwd=home, env={**os.environ, "POWERTOOLS_REPO": str(ROOT)})
+    # Windows has no executable bit (every file passes X_OK) and can't start a script itself:
+    # there a post-sync is run by Git's sh, or skipped when there is none.
+    if hook.is_file() and os.name == "nt":
+        shell = windows_sh()
+        if not shell:
+            print(f"{hook} skipped: no sh (Git for Windows) to run it with", file=sys.stderr, flush=True)
+            return
+        # Started from Windows, Git's sh doesn't put its own tools (basename, cp, ...) on the PATH.
+        path = os.pathsep.join([str(Path(shell).parent), os.environ.get("PATH", "")])
+        result = subprocess.run([shell, str(hook)], cwd=home, env={**os.environ, "PATH": path, "POWERTOOLS_REPO": str(ROOT)})
         if result.returncode:
             print(f"{hook} failed ({result.returncode})", file=sys.stderr, flush=True)
     elif hook.is_file() and os.access(hook, os.X_OK):
