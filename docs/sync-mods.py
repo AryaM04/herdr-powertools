@@ -65,22 +65,6 @@ def included(name):
 
 
 
-def windows_sh():
-    """An sh on Windows: the PATH's (Git Bash), else Git for Windows' own, beside `git --exec-path`."""
-    if shutil.which("sh"):
-        return shutil.which("sh")
-    try:
-        at = subprocess.check_output(["git", "--exec-path"], text=True).strip().replace("\\", "/")
-    except (OSError, subprocess.CalledProcessError):
-        at = ""
-    places = []
-    if at.lower().endswith("/libexec/git-core"):
-        root = at.rsplit("/", 3)[0]
-        places += [f"{root}/usr/bin/sh.exe", f"{root}/bin/sh.exe"]
-    places += ["C:/Program Files/Git/usr/bin/sh.exe", "C:/Program Files (x86)/Git/usr/bin/sh.exe"]
-    return next((p for p in places if Path(p).is_file()), None)
-
-
 def mirror(source, dest, dry_run=False):
     """rsync -rc --delete-after with EXCLUDE, in Python, for a machine without rsync (Windows).
 
@@ -223,15 +207,12 @@ def sync(mods, home, rsync):
 
     hook = home / HOOK
     # Windows has no executable bit (every file passes X_OK) and can't start a script itself:
-    # there a post-sync is run by Git's sh, or skipped when there is none.
+    # there a post-sync is run by Git Bash's sh, from the PATH, or skipped without one.
     if hook.is_file() and os.name == "nt":
-        shell = windows_sh()
-        if not shell:
-            print(f"{hook} skipped: no sh (Git for Windows) to run it with", file=sys.stderr, flush=True)
+        if not shutil.which("sh"):
+            print(f"{hook} skipped: no sh on the PATH (run the sync from Git Bash)", file=sys.stderr, flush=True)
             return
-        # Started from Windows, Git's sh doesn't put its own tools (basename, cp, ...) on the PATH.
-        path = os.pathsep.join([str(Path(shell).parent), os.environ.get("PATH", "")])
-        result = subprocess.run([shell, str(hook)], cwd=home, env={**os.environ, "PATH": path, "POWERTOOLS_REPO": str(ROOT)})
+        result = subprocess.run([shutil.which("sh"), str(hook)], cwd=home, env={**os.environ, "POWERTOOLS_REPO": str(ROOT)})
         if result.returncode:
             print(f"{hook} failed ({result.returncode})", file=sys.stderr, flush=True)
     elif hook.is_file() and os.access(hook, os.X_OK):

@@ -31,11 +31,8 @@ const BOOT = 'PATH="/usr/bin:$PATH"; MSYS_NO_PATHCONV=1; MSYS2_ARG_CONV_EXCL="*"
   + 'b=${1# }; shift; for a do shift; a=${a# }; set -- "$@" "${a//"$b"_/"$b"}"; done; exec sh "$@"';
 const windowsArgs = (args) => [" \\", ...args.map((a) => ` ${String(a).replaceAll("\\", "\\_")}`)];
 
-// Git's sh.exe on this computer, once found: then for the whole run of the mod. When a search
-// finds none, the next is a minute later (Git may be installed meanwhile): a search starts git
-// and up to four shells, and the panels call sh() on every refresh.
-let found = null, missedAt = -Infinity;
-const AGAIN = 60000;
+// Git's sh.exe on this computer, once found: then for the whole run of the mod.
+let found = null;
 
 async function works(path) {
   try {
@@ -64,13 +61,11 @@ export const needsGit = (on) => !on && window()?.platform === "windows" && !sett
 
 export async function sh(args, options = {}) {
   if (!needsGit(options.on)) return exec("sh", args, options);
-  // Not one search shared by every call: a search left waiting by a copy of the mod that closed
-  // might never end, and every later call would wait on it. Without a shell this rejects as
-  // `exec` does ("program not found"), so callers keep their fallbacks.
-  if (!found && Date.now() - missedAt >= AGAIN) {
-    found = await search();
-    if (!found) missedAt = Date.now();
-  }
+  // Each call awaits its own search until one finds the shell (Git may be installed later): a
+  // search shared by every call, left waiting by a copy of the mod that closed, might never end.
+  // Without a shell this rejects as `exec` does ("program not found"), so callers keep their
+  // fallbacks.
+  found ??= await search();
   if (!found) return exec("sh", args, options);
   return exec(found, ["-c", BOOT, "sh", ...windowsArgs(args)], options);
 }
