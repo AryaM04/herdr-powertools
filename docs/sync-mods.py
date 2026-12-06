@@ -89,9 +89,8 @@ def mirror(source, dest, dry_run=False):
             if not dry_run:
                 if dst.is_dir() and not dst.is_symlink():
                     shutil.rmtree(dst)
-                elif dst.exists() or dst.is_symlink():
-                    dst.unlink()
-                # Whole file at once: Herdr reloads a mod as soon as one of its files changes.
+                # Whole file at once, over the old one: Herdr reloads a mod as soon as one of its
+                # files changes, and a file removed first could be found missing.
                 stage = dst.with_name(f".sync-{name}")
                 shutil.copy2(src, stage)
                 os.replace(stage, dst)
