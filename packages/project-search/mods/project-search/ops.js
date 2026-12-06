@@ -56,8 +56,11 @@ const PID_FILE = 'f="${TMPDIR:-/tmp}/herdr-project-search.$t"';
 const FIND = `command -v rg >/dev/null 2>&1 || exit 127; n=$1; c=$2; t=$3; p=$4; shift 4; ${PID_FILE}; echo $$ > "$f"; rg "$@" | LC_ALL=C awk -v n="$n" "$p" | head -c "$c"; s=$?; rm -f "$f"; exit $s`;
 const KEEP = 'index($0, "{\\"type\\":\\"match\\"") == 1 { if (++k > n) exit; print; next } index($0, "{\\"data\\":") == 1 { print }';
 // Ends the search whose token is $1: ripgrep and the rest of its pipeline, its shell's
-// children. A search already over has no file, and nothing happens.
-const STOP = `t=$1; ${PID_FILE}; [ -f "$f" ] || exit 0; p=$(cat "$f"); rm -f "$f"; [ -n "$p" ] && pkill -TERM -P "$p"; exit 0`;
+// children. A search already over has no file, and nothing happens. Git for Windows has no
+// pkill: there its `ps` names each child's parent, and its `kill` ends a Windows program too.
+const STOP = `t=$1; ${PID_FILE}; [ -f "$f" ] || exit 0; p=$(cat "$f"); rm -f "$f"; [ -n "$p" ] || exit 0
+if command -v pkill >/dev/null 2>&1; then pkill -TERM -P "$p"
+else for c in $(ps | awk -v p="$p" '$2 == p { print $1 }'); do kill -TERM "$c" 2>/dev/null; done; fi; exit 0`;
 
 // A token naming one search, for stop(): letters and digits only.
 export const token = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
