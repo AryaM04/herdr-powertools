@@ -1,6 +1,7 @@
-// sh.js on Windows: the panel's own scripts (ops.js), run through Git for Windows' sh.exe the
-// way sh.js runs them, from a Windows PATH without Git's /usr/bin, on paths with spaces and
-// either slash. Elsewhere `sh` is plain `sh`, which the other tests use already.
+// sh.js on Windows: arguments through Git for Windows' sh.exe unchanged, and the panel's own
+// scripts (ops.js) run through it the way sh.js runs them, from a Windows PATH without Git's
+// /usr/bin, on paths with spaces and either slash. Elsewhere `sh` is plain `sh`, which the other
+// tests use already.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -15,6 +16,12 @@ const constant = (source, name) => {
   assert.ok(m, `${name} not found`);
   return (0, eval)(m[1]);
 };
+// An arrow function of a module, as written there, on one line.
+const arrow = (source, name) => {
+  const m = new RegExp(`const ${name} = (\\(.*\\) => .*);\\n`).exec(source);
+  assert.ok(m, `${name} not found`);
+  return (0, eval)(m[1]);
+};
 
 const gitSh = () => {
   const r = spawnSync("git", ["--exec-path"], { encoding: "utf8" });
@@ -22,16 +29,44 @@ const gitSh = () => {
   return [`${root}/usr/bin/sh.exe`, "C:/Program Files/Git/usr/bin/sh.exe"].find((p) => existsSync(p));
 };
 
-test("the panel's scripts run through Git's sh.exe on Windows", { skip: process.platform !== "win32" && "Windows only" }, (t) => {
+const windows = { skip: process.platform !== "win32" && "Windows only" };
+
+// `sh(args)` as sh.js runs it: Git's sh.exe started from the Windows PATH, without Git Bash's
+// /usr/bin. Node quotes a command line as Herdr does, by the rules Windows programs read.
+const gitShell = () => {
   const SH = gitSh();
   assert.ok(SH, "Git for Windows' sh.exe");
-  const ops = read("ops.js");
-  const MOVE = constant(ops, "MOVE"), MAKE = constant(ops, "MAKE"), COPY = constant(ops, "COPY");
-  const BOOT = constant(read("sh.js"), "BOOT");
-  // Herdr starts programs from the Windows PATH, without Git Bash's /usr/bin.
+  const source = read("sh.js");
+  const BOOT = constant(source, "BOOT"), windowsArgs = arrow(source, "windowsArgs");
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(path|msystem)$/i.test(k)));
   env.Path = (process.env.Path ?? process.env.PATH ?? "").split(";").filter((p) => !/\\Git\\usr\\bin|\\mingw64|\/usr\/bin/i.test(p)).join(";");
-  const sh = (...args) => spawnSync(SH, ["-c", BOOT, "sh", ...args], { env, encoding: "utf8" });
+  return (args, cwd) => spawnSync(SH, ["-c", BOOT, "sh", ...windowsArgs(args)], { env, cwd, encoding: "utf8" });
+};
+
+test("arguments reach Git's sh.exe unchanged on Windows", windows, (t) => {
+  const run = gitShell();
+  const dir = mkdtempSync(join(tmpdir(), "sh args "));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  // Files for a pattern to match, were the runtime to expand it.
+  writeFileSync(join(dir, "a.md"), "");
+  writeFileSync(join(dir, "b.md"), "");
+  const args = ["*.md", "it's.md", "a\\b", "a\\\\b", "\\\\server\\share\\", "C:\\dir\\", "a\\", 'a"b', 'a\\"b', '"',
+    "{x,y}", "[ab]", "?", "~", "$HOME", "%PATH%", "!x", "@x", "", " ", "x  y", " lead", "trail ", "-n", "--",
+    "line one\nline two", "tab\there", "é ü 日本", "/api/users", "//x", "a=b;c", "a\\_b", "\\_"];
+  const r = run(["-c", 'for a do printf "%s|end|" "$a"; done', "sh", ...args], dir);
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(r.stdout.split("|end|").slice(0, -1), args);
+  // A Windows program started from this shell gets what looks like a POSIX path as it is.
+  const node = run(["-c", 'n=$1; shift; "$n" -e "process.stdout.write(JSON.stringify(process.argv.slice(1)))" -- "$@"', "sh", process.execPath, "/api/users", "/bar", "a:/b"]);
+  assert.equal(node.status, 0, node.stderr);
+  assert.deepEqual(JSON.parse(node.stdout), ["/api/users", "/bar", "a:/b"]);
+});
+
+test("the panel's scripts run through Git's sh.exe on Windows", windows, (t) => {
+  const run = gitShell();
+  const ops = read("ops.js");
+  const MOVE = constant(ops, "MOVE"), MAKE = constant(ops, "MAKE"), COPY = constant(ops, "COPY");
+  const sh = (...args) => run(args);
 
   const dir = mkdtempSync(join(tmpdir(), "file explorer "));
   t.after(() => rmSync(dir, { recursive: true, force: true }));

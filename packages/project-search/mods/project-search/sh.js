@@ -8,6 +8,16 @@
 // caller's arguments, unchanged, in a second one. Windows paths (`C:/x`, `C:\x`) work as
 // arguments as they are.
 //
+// Unchanged takes some doing. Git's runtime reads its command line as a POSIX shell would, not
+// as Windows programs do: outside quotes it expands `*`, `?`, `[` and `{` against the folder and
+// takes `'` and `\` as quoting, and inside quotes it reads `\\` as one `\`. So `windowsArgs()`
+// sends each argument with a space before it, which makes `exec` put it in quotes, and each `\`
+// as `\_`, so that no two backslashes meet; the first `sh` takes both back off, with a lone `\`
+// sent ahead of the arguments to do it with (it can't write one of its own). It also turns off
+// the runtime's path conversion, which rewrites arguments that look like POSIX paths
+// (`/api/users`) into Windows ones (`C:/Program Files/Git/api/users`) when this shell starts a
+// Windows program: git, rg, PowerShell.
+//
 // On another machine (`on`), on macOS and Linux, and in WSL mode (where `exec` runs in Linux)
 // this is `exec("sh", ...)` itself. Without Git it is too, and rejects as `exec` does ("program
 // not found"), so callers keep their fallbacks.
@@ -16,9 +26,12 @@
 // project-search and spaces-sidebar (a mod imports from its own folder only): keep them the same.
 import { exec, settings, window } from "herdr";
 
-const BOOT = 'PATH="/usr/bin:$PATH"; export PATH; exec sh "$@"';
+const BOOT = 'PATH="/usr/bin:$PATH"; MSYS_NO_PATHCONV=1; MSYS2_ARG_CONV_EXCL="*"; '
+  + 'export PATH MSYS_NO_PATHCONV MSYS2_ARG_CONV_EXCL; '
+  + 'b=${1# }; shift; for a do shift; a=${a# }; set -- "$@" "${a//"$b"_/"$b"}"; done; exec sh "$@"';
+const windowsArgs = (args) => [" \\", ...args.map((a) => ` ${String(a).replaceAll("\\", "\\_")}`)];
 
-// Git's sh.exe on this computer, or null: one search for the whole run of the mod.
+// Git's sh.exe on this computer, once found: then for the whole run of the mod.
 let found = null;
 
 async function works(path) {
@@ -48,11 +61,10 @@ export const needsGit = (on) => !on && window()?.platform === "windows" && !sett
 
 export async function sh(args, options = {}) {
   if (!needsGit(options.on)) return exec("sh", args, options);
-  found ??= search();
-  const path = await found;
-  if (!path) {
-    found = null; // Git may be installed later: look again next time
-    return exec("sh", args, options);
-  }
-  return exec(path, ["-c", BOOT, "sh", ...args], options);
+  // Not one search shared by every call: a search left waiting by a copy of the mod that closed
+  // might never end, and every later call would wait on it. Until a shell is found each call
+  // looks (Git may be installed later), and without one rejects as `exec` does.
+  found ??= await search();
+  if (!found) return exec("sh", args, options);
+  return exec(found, ["-c", BOOT, "sh", ...windowsArgs(args)], options);
 }
