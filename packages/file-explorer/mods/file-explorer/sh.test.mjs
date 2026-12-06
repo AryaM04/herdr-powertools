@@ -1,13 +1,14 @@
 // sh.js on Windows: arguments through Git for Windows' sh.exe unchanged, and the panel's own
 // scripts (ops.js) run through it the way sh.js runs them, from a Windows PATH without Git's
 // /usr/bin, on paths with spaces and either slash. Elsewhere `sh` is plain `sh`, which the other
-// tests use already.
+// tests use already. And how sh() looks for that shell, on any computer.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { functionsFrom } from "../../../../docs/tests/mod-view.mjs";
 
 const read = (name) => readFileSync(new URL(`./${name}`, import.meta.url), "utf8");
 // A constant of a module, as written there: the modules import "herdr", which node can't.
@@ -86,4 +87,29 @@ test("the panel's scripts run through Git's sh.exe on Windows", windows, (t) => 
   assert.equal(sh("-c", COPY, "file-explorer", `${fwd}/sub`, `${fwd}/sub`, "sub", "", "1").status, 22, "not into itself");
   assert.equal(sh("-c", COPY, "file-explorer", `${fwd}/sub`, fwd, "sub", "", "1").status, 0);
   assert.ok(existsSync(join(dir, "sub copy", "new.md")));
+});
+
+test("sh() looks for Git's shell once found, and at most once a minute while there is none", async () => {
+  const calls = [];
+  let shell = null; // where Git's sh.exe is, or null while there is none
+  const exec = async (command, args) => {
+    calls.push(command);
+    if (command === "git") return shell ? { code: 0, stdout: "C:/Git/mingw64/libexec/git-core\n", stderr: "" } : Promise.reject(new Error("program not found"));
+    if (args?.[1] === "exit 0") return { code: command === shell ? 0 : 1, stdout: "", stderr: "" };
+    if (command === "sh") return Promise.reject(new Error("program not found"));
+    return { code: 0, stdout: "ran", stderr: "" };
+  };
+  let now = 1_000_000;
+  const host = { exec, settings: () => ({}), window: () => ({ platform: "windows" }), Date: { now: () => now } };
+  const { sh } = functionsFrom(new URL("./sh.js", import.meta.url), host, ["sh"]);
+  const searches = () => calls.filter((c) => c === "git").length;
+
+  await assert.rejects(sh(["-c", "true"]), /program not found/);
+  await assert.rejects(sh(["-c", "true"]), /program not found/);
+  assert.equal(searches(), 1, "no second search within the minute");
+  shell = "C:/Git/usr/bin/sh.exe";
+  now += 60_000;
+  assert.equal((await sh(["-c", "true"])).stdout, "ran");
+  assert.equal((await sh(["-c", "true"])).stdout, "ran");
+  assert.equal(searches(), 2, "found after the minute, then kept");
 });
