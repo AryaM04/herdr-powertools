@@ -23,10 +23,12 @@ def default_home():
     return Path(os.environ.get("HERDR_APP_HOME") or "~/.config/herdr-app").expanduser()
 
 
-def sources():
+def sources(skip=()):
     mods = {}
     for manifest in sorted((ROOT / "packages").glob("*/mods/*/mod.json")):
         source = manifest.parent
+        if source.name in skip:
+            continue
         if source.name in mods:
             raise ValueError(f"More than one package contains {source.name}")
         mods[source.name] = source
@@ -144,8 +146,8 @@ def check(mods, home, rsync):
 def key_differences(home):
     """The checkout's shortcuts the home binds to something else, or not at all."""
     try:
-        ours = json.loads((ROOT / "keys.json").read_text())
-        theirs = json.loads((home / "keys.json").read_text())
+        ours = json.loads((ROOT / "keys.json").read_text(encoding="utf-8"))
+        theirs = json.loads((home / "keys.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return []
     return [
@@ -220,6 +222,8 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--watch", action="store_true", help="sync when the sources change")
     mode.add_argument("--check", action="store_true", help="change nothing; fail if a copy differs from the checkout")
+    parser.add_argument("--skip", action="append", default=[], metavar="MOD",
+                        help="leave this mod out (spotify-mini, which works on macOS only); repeatable")
     args = parser.parse_args()
     # rsync where there is one; else the same mirror in Python (Windows has no rsync).
     rsync = shutil.which("rsync")
@@ -228,7 +232,7 @@ def main():
         parser.error("the checkout is not a Herdr home: pass --home, or set HERDR_APP_HOME")
 
     try:
-        mods = sources()
+        mods = sources(args.skip)
         if args.check:
             stale = check(mods, home, rsync)
             for name, lines in stale.items():
@@ -252,7 +256,7 @@ def main():
             print("Watching the packaged mods and the layout. Press Ctrl+C to stop.", flush=True)
             while True:
                 time.sleep(1)
-                mods = sources()
+                mods = sources(args.skip)
                 current = snapshot(mods)
                 if current != previous:
                     sync(mods, home, rsync)
