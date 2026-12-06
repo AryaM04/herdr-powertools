@@ -484,9 +484,9 @@ export default class Files extends View {
     });
   }
 
-  // Copies files from elsewhere on this Mac into the folder `r.to`: the ones dropped from Finder
-  // (`r.sources`), the ones on the clipboard ("paste"), or the ones picked in the system's file
-  // picker ("pick"). Each keeps its name, and is refused if taken.
+  // Copies files from elsewhere on this computer into the folder `r.to`: the ones dropped from
+  // Finder or File Explorer (`r.sources`), the ones on the clipboard ("paste"), or the ones picked
+  // in the system's file picker ("pick"). Each keeps its name, and is refused if taken.
   bring(r, cx) {
     cx.spawn(async cx => {
       let sources = r.sources ?? [];
@@ -512,7 +512,8 @@ export default class Files extends View {
       this.last = null;
       for (const source of sources) {
         const done = await ops.perform({ op: "add", root: r.root, on: r.on, to: r.to, source });
-        if (done.error) missed.push({ name: ops.base(source), error: done.error }); else made.push(done.name);
+        // A file from File Explorer has `\` between its parts: `base` looks for `/`.
+        if (done.error) missed.push({ name: ops.base(ops.slashes(source)), error: done.error }); else made.push(done.name);
       }
       if (made.length) {
         // The folder that took them opens, so they are seen.

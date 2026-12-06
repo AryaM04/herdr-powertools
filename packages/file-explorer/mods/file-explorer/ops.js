@@ -124,7 +124,7 @@ export const filesApp = () => (window()?.platform === "windows" ? "File Explorer
 // An absolute path of this computer: `/x`, or on Windows `C:\x`, `C:/x` or `\\server\share`.
 const absolute = (p) => typeof p === "string" && (windows() ? /^(?:[a-z]:[\\/]|\\\\[^\\]+\\)/i.test(p) : p.startsWith("/"));
 // A Windows path as this panel writes paths: with `/` between its parts.
-const slashes = (p) => (windows() ? p.replace(/\\/g, "/") : p);
+export const slashes = (p) => (windows() ? p.replace(/\\/g, "/") : p);
 
 // PowerShell: a literal string, and a script run with errors stopping it and UTF-8 out.
 const psQuote = (s) => `'${s.replace(/['‘’‚‛]/g, "$&$&")}'`;
@@ -134,13 +134,39 @@ const powershell = (script) => exec("powershell.exe", ["-NoProfile", "-NonIntera
 // To the Recycle Bin, as File Explorer's Delete does, then prints where it went: the `$R…`
 // file of the item in the bin of its drive, found by the original path its `$I…` record holds
 // (format 2: the path's length at 24, the path from 28; format 1: the path from 24). Undo moves
-// that file back and removes the record (restoreRecord). Exits 18 when the file is gone.
-const RECYCLE = (path) => `Add-Type -AssemblyName Microsoft.VisualBasic
-$p = [IO.Path]::GetFullPath(${psQuote(path)})
+// that file back and removes the record (recordOf). Exits 18 when the file is gone.
+//
+// Where an item can't be recycled, Windows deletes it for good, and without asking when told
+// not to confirm, as a script must. So a drive with no Recycle Bin (a network share or a mapped
+// network drive, a USB stick) is refused before anything happens (23). On one with a bin, an
+// item too big for it gets Windows' own question, as in File Explorer (FOF_WANTNUKEWARNING,
+// which only SHFileOperation takes): a no is 24, and a yes deletes it with nothing to print.
+const RECYCLE = (path) => `$p = [IO.Path]::GetFullPath(${psQuote(path)})
+if (-not (Test-Path -LiteralPath $p)) { exit 18 }
+$root = [IO.Path]::GetPathRoot($p)
+if ($root.StartsWith('\\\\') -or (New-Object IO.DriveInfo $root).DriveType -ne 'Fixed') { exit 23 }
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class HerdrRecycleBin {
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+  struct Op { public IntPtr hwnd; public uint func; public string from; public string to; public ushort flags; public int aborted; public IntPtr mappings; public string title; }
+  [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+  static extern int SHFileOperation(ref Op op);
+  public static int Recycle(string path) {
+    Op op = new Op();
+    op.func = 3; // FO_DELETE
+    op.from = path + "\\0"; // a list, ended by an empty name
+    op.flags = 0x4 | 0x10 | 0x40 | 0x400 | 0x4000; // SILENT, NOCONFIRMATION, ALLOWUNDO, NOERRORUI, WANTNUKEWARNING
+    int r = SHFileOperation(ref op);
+    return r == 0 && op.aborted != 0 ? 1223 : r;
+  }
+}
+'@
 $since = [DateTime]::UtcNow.AddSeconds(-5)
-if (Test-Path -LiteralPath $p -PathType Container) { [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory($p, 'OnlyErrorDialogs', 'SendToRecycleBin') }
-elseif (Test-Path -LiteralPath $p) { [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($p, 'OnlyErrorDialogs', 'SendToRecycleBin') }
-else { exit 18 }
+$r = [HerdrRecycleBin]::Recycle($p)
+if ($r -eq 1223) { exit 24 }
+if ($r -ne 0) { [Console]::Error.Write("Windows refused it (error $r)"); exit 1 }
 $bin = Join-Path ([IO.Path]::GetPathRoot($p)) ('$Recycle.Bin\\' + [Security.Principal.WindowsIdentity]::GetCurrent().User.Value)
 foreach ($i in @(Get-ChildItem -LiteralPath $bin -Force -Filter '$I*' -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTimeUtc -ge $since } | Sort-Object LastWriteTimeUtc -Descending)) {
   $b = [IO.File]::ReadAllBytes($i.FullName)
@@ -237,6 +263,8 @@ export async function perform(r) {
       if (windows()) {
         const done = await powershell(RECYCLE(abs(r.from)));
         if (done.code === 18) return { error: `“${base(r.from)}” is no longer there` };
+        if (done.code === 23) return { error: `Its drive has no Recycle Bin, so Windows would delete “${base(r.from)}” for good: it was left as it is` };
+        if (done.code === 24) return { title: `Kept “${base(r.from)}”`, error: "Nothing was deleted" };
         return done.code === 0 ? { trashed: done.stdout.trim() || null } : { error: done.stderr.trim() || "It could not be moved to the Recycle Bin" };
       }
       // The system's own, by its path: another `trash` on the PATH may not take `-v`, or not as this.
