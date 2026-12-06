@@ -18,6 +18,8 @@ Offer **Discard All…** in the Uncommitted changes row's right-click menu and i
 
 Offer **Review branch…** on a branch in Refs and on the current repository. Let the reader filter local and remote base refs and open a committed branch comparison in the tab’s Git Diff pane.
 
+Offer **Open History** in the menu of a file Git has. It lists the commits that changed the file in the tab's Git Diff pane, at the selected commit.
+
 ## Built from
 
 Offer **Go to Open Checkout** in the menu for a checked-out branch. Focus the terminal using that checkout, offering a choice if several spaces have one open. Check the repository and branch on the space’s machine before navigating.
@@ -26,7 +28,7 @@ Install `mods/git-panel/` and point the existing `changes` block at `git-panel` 
 
 ## Watch out
 
-Before a write, recheck HEAD and the selected reference or stash. Pull fast-forward only. Preserve staged and unstaged changes in a discarded file's stash. Treat filenames as literal Git pathspecs. Pause background reads while the panel is hidden or Herdr is inactive.
+Before a write, recheck HEAD and the selected reference or stash. Pull fast-forward only. Preserve staged and unstaged changes in a discarded file's stash. Treat filenames as literal Git pathspecs. End each record of the log, the refs and the stashes with a NUL, and keep a row only when its IDs are full commit IDs: a commit subject can hold any other separator. Pause background reads while the panel is hidden or Herdr is inactive.
 
 ## Done when
 
