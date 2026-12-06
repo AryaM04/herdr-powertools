@@ -66,8 +66,16 @@ export function take(mine) {
 // uploaded files (`uploads`: half a million of them in one WordPress site here, five seconds
 // to walk). The script has no values in it: the folder and the depth are its arguments.
 const BELOW = 'find "$1" -maxdepth "$2" \\( -name node_modules -o -name .venv -o -name venv -o -name target -o -name vendor -o -name uploads -o -name Library -o -name .cache -o -name .Trash \\) -prune -o -name .git -print -prune 2>/dev/null | head -n 80';
-// A folder that is not searched: a home folder, or the top of the disk, is too much to read.
-const tooWide = (dir) => dir === "/" || dir === home() || /^\/(Users|home)\/[^/]+\/?$/.test(dir) || dir === "/root";
+// A folder that is not searched: a home folder, or the top of a disk, is too much to read.
+// On Windows that is a drive (`C:/`), a share (`//server/share`) or `C:/Users/<name>`, written
+// with either slash and in any case.
+const unslashed = (p) => p.replace(/\\/g, "/").replace(/(.)\/+$/, "$1");
+const tooWide = (dir) => {
+  const d = unslashed(dir), h = unslashed(home() ?? "");
+  const windows = /^[a-z]:(\/|$)|^\/\//i.test(d);
+  return d === "/" || d === "/root" || /^\/(Users|home)\/[^/]+$/.test(d) || (windows ? d.toLowerCase() === h.toLowerCase() : d === h)
+    || /^[a-z]:$/i.test(d) || /^[a-z]:\/Users\/[^/]+$/i.test(d) || /^\/\/[^/]+(\/[^/]+)?$/.test(d);
+};
 
 // The repositories inside `dir` (not `dir` itself), as their top folders, sorted.
 export async function below(dir, on, depth) {
