@@ -12,6 +12,8 @@ cd -P "$1" || exit 1
 dir=$(git rev-parse --absolute-git-dir) || exit 1
 common=$(git rev-parse --git-common-dir) || exit 1
 common=$(cd -P "$common" && pwd -P) || exit 1
+# Git for Windows' shell names it /c/Users/..., which a Windows program can't open: as Git does.
+if command -v cygpath >/dev/null 2>&1; then common=$(cygpath -m "$common") || exit 1; fi
 printf '%s\\n' "$top" "$dir" "$common"
 for f in rebase-merge rebase-apply MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD BISECT_LOG; do
   if [ -e "$dir/$f" ]; then echo "$f"; fi
